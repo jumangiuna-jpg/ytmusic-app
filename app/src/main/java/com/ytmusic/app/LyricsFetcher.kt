@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 
@@ -20,7 +21,7 @@ class LyricsFetcher {
                 "https://lrclib.net/api/search?q=$qTitle%20$qArtist"
             )
             for (u in urls) {
-                val req = Request.Builder().url(u).header("User-Agent", "YTMusicNativeApp/2.0").build()
+                val req = Request.Builder().url(u).header("User-Agent", "YTMusicNativeApp/3.0").build()
                 val resp = client.newCall(req).execute()
                 if (!resp.isSuccessful) continue
                 val raw = resp.body?.string() ?: continue
@@ -29,7 +30,7 @@ class LyricsFetcher {
                     val text = json.optString("plainLyrics").ifBlank { json.optString("syncedLyrics") }
                     if (text.isNotBlank()) return@withContext text
                 } else {
-                    val arr = org.json.JSONArray(raw)
+                    val arr = JSONArray(raw)
                     for (i in 0 until arr.length()) {
                         val o = arr.getJSONObject(i)
                         val text = o.optString("plainLyrics").ifBlank { o.optString("syncedLyrics") }

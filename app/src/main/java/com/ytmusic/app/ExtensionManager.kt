@@ -29,14 +29,9 @@ class ExtensionManager(private val context: Context) {
 
     fun save(list: List<Script>) {
         val arr = JSONArray()
-        list.forEach {
-            arr.put(JSONObject().put("name", it.name).put("code", it.code).put("enabled", it.enabled))
-        }
+        list.forEach { arr.put(JSONObject().put("name", it.name).put("code", it.code).put("enabled", it.enabled)) }
         prefs.edit().putString("scripts", arr.toString()).apply()
     }
-
-    fun getCustomServer(): String = prefs.getString("custom_server", "") ?: ""
-    fun setCustomServer(url: String) = prefs.edit().putString("custom_server", url.trim()).apply()
 
     fun attachWebView(wv: WebView) {
         webView = wv
@@ -45,9 +40,7 @@ class ExtensionManager(private val context: Context) {
 
     fun injectEnabled() {
         val wv = webView ?: return
-        getAll().filter { it.enabled }.forEach { s ->
-            wv.evaluateJavascript(s.code, null)
-        }
+        getAll().filter { it.enabled }.forEach { s -> wv.evaluateJavascript(s.code, null) }
     }
 
     data class Script(val name: String, val code: String, val enabled: Boolean)

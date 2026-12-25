@@ -31,12 +31,7 @@ class DownloadHelper(private val context: Context) {
             ?: emptyList()
     }
 
-    suspend fun download(
-        url: String,
-        fileName: String,
-        mimeType: String,
-        onProgress: (Int) -> Unit
-    ): File? = withContext(Dispatchers.IO) {
+    suspend fun download(url: String, fileName: String, mimeType: String, onProgress: (Int) -> Unit): File? = withContext(Dispatchers.IO) {
         try {
             val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()
             val resp = client.newCall(req).execute()
@@ -52,15 +47,12 @@ class DownloadHelper(private val context: Context) {
                     while (input.read(buf).also { read = it } != -1) {
                         output.write(buf, 0, read)
                         downloaded += read
-                        if (total > 0) {
-                            onProgress(((downloaded * 100) / total).toInt())
-                        }
+                        if (total > 0) onProgress(((downloaded * 100) / total).toInt())
                     }
                 }
             }
             onProgress(100)
 
-            // Copia visible en Downloads/YTMusic para Android 10+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 try {
                     val values = ContentValues().apply {

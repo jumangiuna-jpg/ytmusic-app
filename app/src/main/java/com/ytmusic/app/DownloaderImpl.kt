@@ -26,15 +26,7 @@ class DownloaderImpl(context: Context) : Downloader() {
         }
         val response = client.newCall(reqBuilder.build()).execute()
         val body = response.body?.string() ?: ""
-        if (response.code == 429) {
-            throw ReCaptchaException("Rate limited", request.url())
-        }
-        return Response(
-            response.code,
-            response.message,
-            response.headers.toMultimap(),
-            body,
-            request.url()
-        )
+        if (response.code == 429) throw ReCaptchaException("Rate limited", request.url())
+        return Response(response.code, response.message, response.headers.toMultimap(), body, request.url())
     }
 }

@@ -2,7 +2,6 @@ package com.ytmusic.app
 
 import android.Manifest
 import android.content.ComponentName
-import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -47,7 +46,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
-    private lateinit var repo: MediaRepository
     private lateinit var extManager: ExtensionManager
     private lateinit var lyricsFetcher: LyricsFetcher
     private lateinit var downloadHelper: DownloadHelper
@@ -55,7 +53,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        repo = MediaRepository(this)
+        NewPipeEngine.init(this)
         extManager = ExtensionManager(this)
         lyricsFetcher = LyricsFetcher()
         downloadHelper = DownloadHelper(this)
@@ -77,9 +75,7 @@ class MainActivity : ComponentActivity() {
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()
         future.addListener({
-            try {
-                controller = future.get()
-            } catch (_: Exception) {}
+            try { controller = future.get() } catch (_: Exception) {}
         }, MoreExecutors.directExecutor())
 
         setContent {
@@ -103,7 +99,7 @@ class MainActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
 
-        var tab by remember { mutableStateOf(0) } // 0 Buscar, 1 Offline, 2 Extensiones
+        var tab by remember { mutableStateOf(0) }
         var query by remember { mutableStateOf("") }
         var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
         var searching by remember { mutableStateOf(false) }
@@ -125,7 +121,6 @@ class MainActivity : ComponentActivity() {
         var extensions by remember { mutableStateOf(extManager.getAll()) }
         var showExtDialog by remember { mutableStateOf(false) }
         var editingExt by remember { mutableStateOf<ExtensionManager.Script?>(null) }
-        var customServer by remember { mutableStateOf(extManager.getCustomServer()) }
 
         LaunchedEffect(controller) {
             val c = controller ?: return@LaunchedEffect
@@ -140,9 +135,9 @@ class MainActivity : ComponentActivity() {
         fun playTrack(track: Track, useVideo: Boolean) {
             scope.launch {
                 statusMsg = "Cargando stream..."
-                val stream = repo.getStreams(track.videoId)
+                val stream = NewPipeEngine.getStreams(track.videoId)
                 if (stream == null) {
-                    statusMsg = "No se pudo obtener el stream (servidor ocupado)"
+                    statusMsg = "Error: No se pudo extraer el stream"
                     return@launch
                 }
                 currentTrack = track
@@ -153,14 +148,11 @@ class MainActivity : ComponentActivity() {
                     statusMsg = "Stream no disponible"
                     return@launch
                 }
-                val c = controller
-                if (c != null) {
-                    c.setMediaItem(MediaItem.fromUri(url))
-                    c.prepare()
-                    c.play()
-                } else {
-                    statusMsg = "Reproductor iniciando, intenta de nuevo"
-                }
+                controller?.let {
+                    it.setMediaItem(MediaItem.fromUri(url))
+                    it.prepare()
+                    it.play()
+                } ?: run { statusMsg = "Reproductor iniciando, intenta de nuevo" }
                 statusMsg = ""
                 lyrics = lyricsFetcher.fetchLyrics(track.title, track.uploader)
             }
@@ -168,13 +160,15 @@ class MainActivity : ComponentActivity() {
 
         Box(modifier = Modifier.fillMaxSize().background(Color(0xFF030303))) {
             Column(modifier = Modifier.fillMaxSize().padding(bottom = 82.dp)) {
-                // Barra superior + pestañas
+                // Barra superior con logo rojo y pestañas
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("▶ YT Music", color = Color(0xFFFF0000), fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    Spacer(Modifier.width(16.dp))
+                    Text("▶", color = Color(0xFFFF0000), fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                    Spacer(Modifier.width(4.dp))
+                    Text("YT Music", color = Color(0xFFFF0000), fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Spacer(Modifier.width(20.dp))
                     listOf("Buscar", "Offline", "Extensiones").forEachIndexed { index, label ->
                         val active = tab == index
                         Text(
@@ -182,7 +176,7 @@ class MainActivity : ComponentActivity() {
                             color = if (active) Color.White else Color.Gray,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                             modifier = Modifier
-                                .padding(end = 14.dp)
+                                .padding(end = 12.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(if (active) Color(0xFF330000) else Color.Transparent)
                                 .clickable {
@@ -200,7 +194,6 @@ class MainActivity : ComponentActivity() {
 
                 when (tab) {
                     0 -> {
-                        // Buscador
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -225,25 +218,20 @@ class MainActivity : ComponentActivity() {
                                         scope.launch {
                                             searching = true
                                             statusMsg = "Buscando..."
-                                            tracks = repo.search(query)
+                                            tracks = NewPipeEngine.search(query)
                                             statusMsg = if (tracks.isEmpty()) "Sin resultados" else ""
                                             searching = false
                                         }
                                     }
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF0000))
-                            ) {
-                                Text(if (searching) "..." else "Buscar")
-                            }
+                            ) { Text(if (searching) "..." else "Buscar") }
                         }
 
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(tracks) { track ->
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { playTrack(track, false) }
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    modifier = Modifier.fillMaxWidth().clickable { playTrack(track, false) }.padding(horizontal = 16.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     AsyncImage(
@@ -265,7 +253,6 @@ class MainActivity : ComponentActivity() {
                     }
 
                     1 -> {
-                        // Offline
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -279,33 +266,25 @@ class MainActivity : ComponentActivity() {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(offlineFiles) { file ->
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            val c = controller
-                                            c?.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
-                                            c?.prepare()
-                                            c?.play()
-                                            currentTrack = Track("", file.nameWithoutExtension, "Offline", "", 0)
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        controller?.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                                        controller?.prepare()
+                                        controller?.play()
+                                        currentTrack = Track("", file.nameWithoutExtension, "Offline", "", 0)
+                                    }.padding(horizontal = 16.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(file.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text("${file.length() / (1024 * 1024)} MB · ${file.extension.uppercase()}", color = Color.Gray, fontSize = 12.sp)
                                     }
-                                    TextButton(onClick = {
-                                        file.delete()
-                                        offlineFiles = downloadHelper.listDownloads()
-                                    }) { Text("Borrar", color = Color(0xFFFF5555)) }
+                                    TextButton(onClick = { file.delete(); offlineFiles = downloadHelper.listDownloads() }) { Text("Borrar", color = Color(0xFFFF5555)) }
                                 }
                             }
                         }
                     }
 
                     2 -> {
-                        // Extensiones y servidor personalizado
                         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                             Text("🧩 Extensiones JS / Userscripts", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                             Spacer(Modifier.height(8.dp))
@@ -326,10 +305,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(ext.name, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    TextButton(onClick = {
-                                        editingExt = ext
-                                        showExtDialog = true
-                                    }) { Text("Editar") }
+                                    TextButton(onClick = { editingExt = ext; showExtDialog = true }) { Text("Editar") }
                                     TextButton(onClick = {
                                         val updated = extensions.filterIndexed { i, _ -> i != idx }
                                         extensions = updated
@@ -340,31 +316,9 @@ class MainActivity : ComponentActivity() {
                             }
                             Spacer(Modifier.height(8.dp))
                             Button(
-                                onClick = {
-                                    editingExt = null
-                                    showExtDialog = true
-                                },
+                                onClick = { editingExt = null; showExtDialog = true },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF0000))
                             ) { Text("➕ Agregar extensión") }
-
-                            Spacer(Modifier.height(24.dp))
-                            Text("🌐 Servidor Piped personalizado", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Spacer(Modifier.height(6.dp))
-                            OutlinedTextField(
-                                value = customServer,
-                                onValueChange = { customServer = it },
-                                placeholder = { Text("https://pipedapi.kavin.rocks") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = {
-                                    extManager.setCustomServer(customServer)
-                                    Toast.makeText(context, "Servidor guardado", Toast.LENGTH_SHORT).show()
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF333333))
-                            ) { Text("Guardar servidor") }
                         }
                     }
                 }
@@ -373,12 +327,7 @@ class MainActivity : ComponentActivity() {
             // Mini reproductor inferior
             if (currentTrack != null) {
                 Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .background(Color(0xFF212121))
-                        .clickable { showFullPlayer = true }
-                        .padding(8.dp)
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xFF212121)).clickable { showFullPlayer = true }.padding(8.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AsyncImage(
@@ -391,10 +340,7 @@ class MainActivity : ComponentActivity() {
                             Text(currentTrack?.title ?: "", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
                             Text(currentTrack?.uploader ?: "", color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
                         }
-                        TextButton(onClick = {
-                            val c = controller ?: return@TextButton
-                            if (c.isPlaying) c.pause() else c.play()
-                        }) { Text(if (isPlaying) "⏸" else "▶", fontSize = 20.sp, color = Color.White) }
+                        TextButton(onClick = { controller?.let { if (it.isPlaying) it.pause() else it.play() } }) { Text(if (isPlaying) "⏸" else "▶", fontSize = 20.sp, color = Color.White) }
                     }
                     if (durationMs > 0) {
                         LinearProgressIndicator(
@@ -434,40 +380,16 @@ class MainActivity : ComponentActivity() {
                             }
 
                             Spacer(Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TextButton(onClick = {
-                                    val c = controller ?: return@TextButton
-                                    c.seekTo((c.currentPosition - 10000).coerceAtLeast(0))
-                                }) { Text("⏮ 10s") }
-                                TextButton(onClick = {
-                                    val c = controller ?: return@TextButton
-                                    if (c.isPlaying) c.pause() else c.play()
-                                }) { Text(if (isPlaying) "⏸ Pausar" else "▶ Play") }
-                                TextButton(onClick = {
-                                    val c = controller ?: return@TextButton
-                                    c.seekTo((c.currentPosition + 10000).coerceAtMost(c.duration.coerceAtLeast(0)))
-                                }) { Text("10s ⏭") }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                TextButton(onClick = { controller?.seekTo((controller?.currentPosition?.minus(10000) ?: 0L).coerceAtLeast(0)) }) { Text("⏮ 10s") }
+                                TextButton(onClick = { controller?.let { if (it.isPlaying) it.pause() else it.play() } }) { Text(if (isPlaying) "⏸ Pausar" else "▶ Play") }
+                                TextButton(onClick = { controller?.seekTo((controller?.currentPosition?.plus(10000) ?: 0L).coerceAtMost(controller?.duration ?: 0L)) }) { Text("10s ⏭") }
                             }
 
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = {
-                                    val t = currentTrack ?: return@Button
-                                    if (!videoMode) playTrack(t, true)
-                                    else videoMode = true
-                                }, colors = ButtonDefaults.buttonColors(containerColor = if (videoMode) Color(0xFFFF0000) else Color(0xFF333333))) {
-                                    Text("🎬 Video")
-                                }
-                                Button(onClick = {
-                                    val t = currentTrack ?: return@Button
-                                    playTrack(t, false)
-                                }, colors = ButtonDefaults.buttonColors(containerColor = if (!videoMode) Color(0xFFFF0000) else Color(0xFF333333))) {
-                                    Text("🎵 Audio")
-                                }
+                                Button(onClick = { val t = currentTrack ?: return@Button; if (!videoMode) playTrack(t, true) else videoMode = true }, colors = ButtonDefaults.buttonColors(containerColor = if (videoMode) Color(0xFFFF0000) else Color(0xFF333333))) { Text("🎬 Video") }
+                                Button(onClick = { val t = currentTrack ?: return@Button; playTrack(t, false) }, colors = ButtonDefaults.buttonColors(containerColor = if (!videoMode) Color(0xFFFF0000) else Color(0xFF333333))) { Text("🎵 Audio") }
                             }
 
                             Spacer(Modifier.height(8.dp))
@@ -479,9 +401,7 @@ class MainActivity : ComponentActivity() {
                                         val base = (s.title.ifBlank { currentTrack?.title ?: "audio" }).replace(Regex("[^a-zA-Z0-9 _-]"), "").take(40)
                                         scope.launch {
                                             downloadProgress = "Descargando audio 0%..."
-                                            val file = downloadHelper.download(url, "$base.m4a", "audio/mp4") { p ->
-                                                downloadProgress = "Descargando audio $p%..."
-                                            }
+                                            val file = downloadHelper.download(url, "$base.m4a", "audio/mp4") { p -> downloadProgress = "Descargando audio $p%..." }
                                             lyrics?.let { downloadHelper.saveLyrics(base, it) }
                                             downloadProgress = if (file != null) "Guardado en ${file.absolutePath}" else "Error al descargar"
                                             offlineFiles = downloadHelper.listDownloads()
@@ -497,9 +417,7 @@ class MainActivity : ComponentActivity() {
                                         val base = (s.title.ifBlank { currentTrack?.title ?: "video" }).replace(Regex("[^a-zA-Z0-9 _-]"), "").take(40)
                                         scope.launch {
                                             downloadProgress = "Descargando video 0%..."
-                                            val file = downloadHelper.download(url, "$base.mp4", "video/mp4") { p ->
-                                                downloadProgress = "Descargando video $p%..."
-                                            }
+                                            val file = downloadHelper.download(url, "$base.mp4", "video/mp4") { p -> downloadProgress = "Descargando video $p%..." }
                                             lyrics?.let { downloadHelper.saveLyrics(base, it) }
                                             downloadProgress = if (file != null) "Guardado en ${file.absolutePath}" else "Error al descargar"
                                             offlineFiles = downloadHelper.listDownloads()
@@ -520,9 +438,7 @@ class MainActivity : ComponentActivity() {
                             Text(lyrics ?: "Buscando letra...", color = Color(0xFFCCCCCC), fontSize = 13.sp)
                         }
                     },
-                    confirmButton = {
-                        TextButton(onClick = { showFullPlayer = false }) { Text("Cerrar") }
-                    }
+                    confirmButton = { TextButton(onClick = { showFullPlayer = false }) { Text("Cerrar") } }
                 )
             }
 
@@ -538,22 +454,10 @@ class MainActivity : ComponentActivity() {
                     title = { Text(if (editingExt == null) "Nueva extensión" else "Editar extensión", color = Color.White) },
                     text = {
                         Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                            OutlinedTextField(
-                                value = name,
-                                onValueChange = { name = it },
-                                label = { Text("Nombre") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             Spacer(Modifier.height(8.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(
-                                    value = importUrl,
-                                    onValueChange = { importUrl = it },
-                                    label = { Text("URL .user.js (opcional)") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                OutlinedTextField(value = importUrl, onValueChange = { importUrl = it }, label = { Text("URL .user.js (opcional)") }, singleLine = true, modifier = Modifier.weight(1f))
                                 Spacer(Modifier.width(6.dp))
                                 Button(onClick = {
                                     if (importUrl.startsWith("http")) {
@@ -563,22 +467,14 @@ class MainActivity : ComponentActivity() {
                                                     val cl = okhttp3.OkHttpClient()
                                                     cl.newCall(okhttp3.Request.Builder().url(importUrl).build()).execute().body?.string() ?: ""
                                                 }
-                                                if (txt.isNotBlank()) {
-                                                    code = txt
-                                                    if (name.isBlank()) name = importUrl.substringAfterLast("/")
-                                                }
+                                                if (txt.isNotBlank()) { code = txt; if (name.isBlank()) name = importUrl.substringAfterLast("/") }
                                             } catch (_: Exception) {}
                                         }
                                     }
                                 }) { Text("Importar") }
                             }
                             Spacer(Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = code,
-                                onValueChange = { code = it },
-                                label = { Text("Código JavaScript") },
-                                modifier = Modifier.fillMaxWidth().height(160.dp)
-                            )
+                            OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Código JavaScript") }, modifier = Modifier.fillMaxWidth().height(160.dp))
                             Spacer(Modifier.height(6.dp))
                             Button(onClick = {
                                 try {
@@ -598,18 +494,14 @@ class MainActivity : ComponentActivity() {
                             if (editingExt != null) {
                                 val idx = updated.indexOfFirst { it.name == editingExt?.name && it.code == editingExt?.code }
                                 if (idx >= 0) updated[idx] = newExt else updated.add(newExt)
-                            } else {
-                                updated.add(newExt)
-                            }
+                            } else updated.add(newExt)
                             extensions = updated
                             extManager.save(updated)
                             extManager.injectEnabled()
                             showExtDialog = false
                         }) { Text("Guardar") }
                     },
-                    dismissButton = {
-                        TextButton(onClick = { showExtDialog = false }) { Text("Cancelar") }
-                    }
+                    dismissButton = { TextButton(onClick = { showExtDialog = false }) { Text("Cancelar") } }
                 )
             }
         }
